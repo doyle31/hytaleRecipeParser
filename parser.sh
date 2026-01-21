@@ -1,0 +1,127 @@
+#!/bin/bash
+
+JQ_FILTER="parser.jq"
+DEST_DIR="./output"
+
+show_usage() {
+    echo "Usage: $0 -s DIR [OPTIONS]"
+    echo "Options:"
+    echo "  -s, --source DIR        Source directory"
+    echo "  -d, --dest DIR          Destination directory (default: $DEST_DIR)"
+    echo "  -f, --filter FILE       JQ filter file (default: $JQ_FILTER)"
+    echo "  -h, --help              Show this help message"
+    echo ""
+    echo "Example:"
+    echo "  $0 -s /path/to/source -d ./output"
+}
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -s|--source)
+            SOURCE_DIR_BASE="$2"
+            shift 2
+            ;;
+        -d|--dest)
+            DEST_DIR="$2"
+            shift 2
+            ;;
+        -f|--filter)
+            JQ_FILTER="$2"
+            shift 2
+            ;;
+        -h|--help)
+            show_usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1"
+            show_usage
+            exit 1
+            ;;
+    esac
+done
+
+SOURCE_DIR="$SOURCE_DIR_BASE/Server/Item/Items"
+
+echo "Using directories:"
+echo "  Source: $SOURCE_DIR"
+echo "  Destination: $DEST_DIR"
+echo "  JQ Filter: $JQ_FILTER"
+echo ""
+
+if [[ ! -f "$JQ_FILTER" ]]; then
+    echo "Error: $JQ_FILTER not found"
+    exit 1
+fi
+
+if [[ ! -d "$SOURCE_DIR" ]]; then
+    show_usage
+    exit 1
+fi
+
+mkdir -p "$DEST_DIR"
+mkdir -p "$DEST_DIR/ResourceTypes"
+
+show_progress() {
+    local current=$1
+    local total=$2
+    local filename=$3
+    local width=50
+    local percentage=$((current * 100 / total))
+    local completed=$((current * width / total))
+    local remaining=$((width - completed))
+    
+    printf "\r\033[K["
+    printf "%*s" $completed | tr ' ' '='
+    printf "%*s" $remaining | tr ' ' '-'
+    printf "] %d%% (%d/%d) %s" $percentage $current $total "$(basename "$filename")"
+}
+
+echo "Counting files..."
+total_files=$(find "$SOURCE_DIR" -name "*.json" -type f | wc -l)
+echo "Found $total_files files to process"
+
+declare -A resource_type_files
+
+current_file=0
+
+find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
+    ((current_file++))
+    
+    show_progress $current_file $total_files "$file"
+    
+    relative_path="${file#$SOURCE_DIR/}"
+    
+    dest_file="$DEST_DIR/$relative_path"
+    dest_dir="$(dirname "$dest_file")"
+    
+    mkdir -p "$dest_dir"
+    
+    processed_json=$(jq -f "$JQ_FILTER" --arg input_filename "$file" "$file" 2>/dev/null)
+    
+    if [[ $? -eq 0 ]]; then
+        echo "$processed_json" > "$dest_file"
+        
+        resource_types=$(echo "$processed_json" | jq -r '.ResourceTypes[]? // empty' 2>/dev/null)
+        
+        if [[ -n "$resource_types" ]]; then
+            while IFS= read -r resource_type; do
+                if [[ -n "$resource_type" && "$resource_type" != "null" ]]; then
+                    resource_file="$DEST_DIR/ResourceTypes/${resource_type}.json"
+                    if [[ ! -f "$resource_file" ]]; then
+                        echo "[]" > "$resource_file"
+                    fi
+                    
+                    # Add the processed JSON to the array
+                    temp_file=$(mktemp)
+                    jq --argjson new_item "$processed_json" '. += [$new_item]' "$resource_file" > "$temp_file" 2>/dev/null
+                    mv "$temp_file" "$resource_file"
+                fi
+            done <<< "$resource_types"
+        fi
+    fi
+done
+
+echo # New line after progress bar
+echo "Processing complete!"
+echo "Resource type collections saved in: $DEST_DIR/ResourceTypes"
