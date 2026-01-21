@@ -108,23 +108,25 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
     processed_json=$(jq -f "$JQ_FILTER" --arg input_filename "$file" "$file" 2>/dev/null)
     
     if [[ $? -eq 0 ]]; then
-        echo "$processed_json" > "$dest_file"
-        
-        resource_types=$(echo "$processed_json" | jq -r '.ResourceTypes[]? // empty' 2>/dev/null)
-        
-        if [[ -n "$resource_types" ]]; then
-            while IFS= read -r resource_type; do
-                if [[ -n "$resource_type" && "$resource_type" != "null" ]]; then
-                    resource_file="$DEST_DIR/ResourceTypes/${resource_type}.json"
-                    if [[ ! -f "$resource_file" ]]; then
-                        echo "[]" > "$resource_file"
+        if [[ "$processed_json" != "{}" ]]; then
+            echo "$processed_json" > "$dest_file"
+            
+            resource_types=$(echo "$processed_json" | jq -r '.ResourceTypes[]? // empty' 2>/dev/null)
+            
+            if [[ -n "$resource_types" ]]; then
+                while IFS= read -r resource_type; do
+                    if [[ -n "$resource_type" && "$resource_type" != "null" ]]; then
+                        resource_file="$DEST_DIR/ResourceTypes/${resource_type}.json"
+                        if [[ ! -f "$resource_file" ]]; then
+                            echo "[]" > "$resource_file"
+                        fi
+                        
+                        temp_file=$(mktemp)
+                        jq --argjson new_item "$processed_json" '. += [$new_item]' "$resource_file" > "$temp_file" 2>/dev/null
+                        mv "$temp_file" "$resource_file"
                     fi
-                    
-                    temp_file=$(mktemp)
-                    jq --argjson new_item "$processed_json" '. += [$new_item]' "$resource_file" > "$temp_file" 2>/dev/null
-                    mv "$temp_file" "$resource_file"
-                fi
-            done <<< "$resource_types"
+                done <<< "$resource_types"
+            fi
         fi
     fi
 done
