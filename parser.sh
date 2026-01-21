@@ -6,13 +6,13 @@ DEST_DIR="./output"
 show_usage() {
     echo "Usage: $0 -s DIR [OPTIONS]"
     echo "Options:"
-    echo "  -s, --source DIR        Source directory"
+    echo "  -s, --source DIR        Source directory (the unzipped assets folder)"
     echo "  -d, --dest DIR          Destination directory (default: $DEST_DIR)"
     echo "  -f, --filter FILE       JQ filter file (default: $JQ_FILTER)"
     echo "  -h, --help              Show this help message"
     echo ""
     echo "Example:"
-    echo "  $0 -s /path/to/source -d ./output"
+    echo "  $0 -s /path/to/assets/folder -d ./output -f parser.jq"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -59,6 +59,13 @@ if [[ ! -d "$SOURCE_DIR" ]]; then
     exit 1
 fi
 
+if command -v jq >/dev/null 2>&1; then
+    echo "jq is installed"
+else
+    echo "Error: jq is not installed"
+    exit 1
+fi
+
 mkdir -p "$DEST_DIR"
 mkdir -p "$DEST_DIR/ResourceTypes"
 
@@ -77,6 +84,7 @@ show_progress() {
     printf "] %d%% (%d/%d) %s" $percentage $current $total "$(basename "$filename")"
 }
 
+echo
 echo "Counting files..."
 total_files=$(find "$SOURCE_DIR" -name "*.json" -type f | wc -l)
 echo "Found $total_files files to process"
@@ -112,7 +120,6 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
                         echo "[]" > "$resource_file"
                     fi
                     
-                    # Add the processed JSON to the array
                     temp_file=$(mktemp)
                     jq --argjson new_item "$processed_json" '. += [$new_item]' "$resource_file" > "$temp_file" 2>/dev/null
                     mv "$temp_file" "$resource_file"
@@ -122,6 +129,6 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
     fi
 done
 
-echo # New line after progress bar
+echo
 echo "Processing complete!"
 echo "Resource type collections saved in: $DEST_DIR/ResourceTypes"
