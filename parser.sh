@@ -114,6 +114,8 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
             resource_types=$(echo "$processed_json" | jq -r '.ResourceTypes[]? // empty' 2>/dev/null)
             
             if [[ -n "$resource_types" ]]; then
+                item_name=$(basename "$file" .json)
+                
                 while IFS= read -r resource_type; do
                     if [[ -n "$resource_type" && "$resource_type" != "null" ]]; then
                         resource_file="$DEST_DIR/ResourceTypes/${resource_type}.json"
@@ -122,7 +124,7 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
                         fi
                         
                         temp_file=$(mktemp)
-                        jq --argjson new_item "$processed_json" '. += [$new_item]' "$resource_file" > "$temp_file" 2>/dev/null
+                        jq --arg item_name "$item_name" 'if . | index($item_name) then . else . + [$item_name] end' "$resource_file" > "$temp_file" 2>/dev/null
                         mv "$temp_file" "$resource_file"
                     fi
                 done <<< "$resource_types"
