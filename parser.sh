@@ -2,6 +2,7 @@
 
 JQ_FILTER="parser.jq"
 DEST_DIR="./output"
+LUA_OUTPUT="$DEST_DIR/recipes.lua"
 
 show_usage() {
     echo "Usage: $0 -s DIR [OPTIONS]"
@@ -89,9 +90,10 @@ echo "Counting files..."
 total_files=$(find "$SOURCE_DIR" -name "*.json" -type f | wc -l)
 echo "Found $total_files files to process"
 
-declare -A resource_type_files
+echo "recipes = {" > "$LUA_OUTPUT"
 
 current_file=0
+recipe_index=1
 
 find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
     ((current_file++))
@@ -99,19 +101,30 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
     show_progress $current_file $total_files "$file"
     
     relative_path="${file#$SOURCE_DIR/}"
-    
     dest_file="$DEST_DIR/$relative_path"
     dest_dir="$(dirname "$dest_file")"
     
     mkdir -p "$dest_dir"
     
     processed_json=$(jq -f "$JQ_FILTER" --arg input_filename "$file" "$file" 2>/dev/null)
-    
+ 
     if [[ $? -eq 0 ]]; then
         if [[ "$processed_json" != "{}" ]]; then
-            echo "$processed_json" > "$dest_file"
-            
             resource_types=$(echo "$processed_json" | jq -r '.ResourceTypes[]? // empty' 2>/dev/null)
+            
+            echo "$processed_json" | jq 'del(.lua_format)' > "$dest_file"
+
+            lua_entry=$(
+              INDEX=$recipe_index \
+              jq -r '.lua_format |
+                "  [\($ENV.INDEX)] = {input={\((.input // [])  | map("\"\(.)\"") | join(","))},output={\((.output // []) | map("\"\(.)\"") | join(","))},bench={\((.bench // [])  | map("\"\(.)\"") | join(","))},time=\(.time)}"' \
+                <<<"$processed_json" 2>/dev/null
+            )
+
+            if [[ -n "$lua_entry" && "$lua_entry" != "null" ]]; then
+                echo "$lua_entry," >> "$LUA_OUTPUT"
+                ((recipe_index++))
+            fi
             
             if [[ -n "$resource_types" ]]; then
                 item_name=$(basename "$file" .json)
@@ -133,6 +146,10 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
     fi
 done
 
+echo "" >> "$LUA_OUTPUT"
+echo "}" >> "$LUA_OUTPUT"
+
 echo
 echo "Processing complete!"
+echo "Lua recipes saved in: $LUA_OUTPUT"
 echo "Resource type collections saved in: $DEST_DIR/ResourceTypes"
