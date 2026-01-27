@@ -108,12 +108,13 @@ find "$SOURCE_DIR" -name "*.json" -type f | while read -r file; do
     
     processed_json=$(jq -f "$JQ_FILTER" --arg input_filename "$file" "$file" 2>/dev/null)
  
-    if [[ $? -eq 0 ]]; then
-        if [[ "$processed_json" != "{}" ]]; then
+    if [[ $? -eq 0 && -n "$processed_json" ]]; then
+        has_lua_format=$(echo "$processed_json" | jq -r '.lua_format // empty' 2>/dev/null)
+        
+        if [[ "$processed_json" != "{}" && -n "$has_lua_format" ]]; then
             resource_types=$(echo "$processed_json" | jq -r '.ResourceTypes[]? // empty' 2>/dev/null)
             
             echo "$processed_json" | jq 'del(.lua_format)' > "$dest_file"
-
             lua_entry=$(
               INDEX=$recipe_index \
               jq -r '.lua_format |
