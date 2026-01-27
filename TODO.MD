@@ -1,1 +1,1 @@
-- Add automatic template filling for resource types
+- [ ] Add automatic template filling for resource typesT
